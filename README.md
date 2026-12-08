@@ -577,7 +577,7 @@ authors in CITATION.cff. Roles follow the CRediT taxonomy in [CREDITS.md](CREDIT
 
 [BSD 3-Clause](LICENSE)
 
-## Review the lesson as a whole, and keep a record
+## Review the lesson as a whole (experimental), and keep a record
 
 ```bash
 wbcheck review <lesson> --whole-lesson          # story, order and practice across episodes
