@@ -494,6 +494,12 @@ _RULES: tuple[Rule, ...] = (
          exceptions=("Discussion exercises.", "Exercises with guidance instead of a single solution."),
          limitations=("Compares totals: two solutions for one challenge can hide another with none, and "
                       "no finding doesn't mean every exercise has guidance.",)),
+    Rule("WB206", "solution-empty", "solution block with nothing in it", "pedagogy",
+         "review-criterion", "deterministic", "warning", "Learners open it and find no answer.", _EP,
+         checks="A `solution` block holds only blank lines, headings or HTML comments.",
+         why="Learners working alone use the solution to check themselves.",
+         response="Write the answer or what a good answer includes.",
+         references=("lab.editor.content", "wb.challenges"), related=("WB205",)),
     Rule("WB210", "heading-h1", "episode uses a level-1 heading", "accessibility", "technical-requirement",
          "deterministic", "error", "Workbench's heading validation rejects it.", _EP,
          checks="The episode source has a `#` level-1 heading.",

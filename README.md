@@ -414,6 +414,7 @@ aid.
 | `WB203` | error | div never closed |
 | `WB204` | error | required questions/objectives/keypoints block missing |
 | `WB205` | info | more challenges than solutions |
+| `WB206` | warning | solution block with nothing in it |
 | `WB210` | error | episode uses a level-1 heading |
 | `WB211` | warning | first heading is not level 2 (callout/spoiler titles don't count) |
 | `WB212` | warning | duplicate heading text |
@@ -585,6 +586,19 @@ wbcheck report <lesson> --record REVIEW.md      # running record: open, closed, 
 ```
 
 The record keeps the boxes people tick and the notes they add when it is updated.
+
+## Run the models on another computer
+
+Ollama can run on a machine with a GPU while `wbcheck` runs on your laptop. Open
+an SSH tunnel and point `OLLAMA_HOST` at your end of it. Ollama itself stays
+reachable only from the GPU machine.
+
+```bash
+ssh -fN -L 11500:localhost:11434 you@gpu-machine
+OLLAMA_HOST=http://localhost:11500 wbcheck review <lesson> --backend ollama --model qwen3:30b
+```
+
+The lesson text is sent to that machine, so use one you are allowed to send it to.
 
 ## A to-do list for lesson authors
 
