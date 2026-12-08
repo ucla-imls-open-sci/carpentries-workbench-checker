@@ -268,6 +268,10 @@ EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")  # the CLI never loads
 def review(
     target: Annotated[str, typer.Argument(help="Lesson directory, or a git URL to clone and review.")] = ".",
     episode: Annotated[str | None, typer.Option(help="Only review this episode file (by filename).")] = None,
+    whole_lesson: Annotated[
+        bool,
+        typer.Option("--whole-lesson", help="Review story, order and practice across all episodes together."),
+    ] = False,
     backend: Annotated[str, typer.Option(help=f"One of: {', '.join(AI_BACKENDS)}.")] = "ollama",
     model: Annotated[str | None, typer.Option(help="Override the backend's default model.")] = None,
     effort: Annotated[
@@ -290,7 +294,8 @@ def review(
     if effort not in EFFORT_LEVELS:
         err.print(f"[red]unknown effort[/] `{effort}`, expected one of {', '.join(EFFORT_LEVELS)}")
         raise typer.Exit(2)
-    from checker.ai_review import review_episode
+    from checker.ai_review import locate_quote, review_episode
+    from checker.lesson_review import LESSON_CODES
 
     # Always refresh first (under a second): the review then works from
     # mechanical findings and file hashes that match the text it reads.
@@ -304,6 +309,9 @@ def review(
                 err.print(f"[red]no episode named[/] `{episode}` under episodes/")
                 raise typer.Exit(2)
         glossary_text = _read_glossary(lesson_dir)
+        if whole_lesson:
+            _review_whole_lesson(results, lesson_dir, path, backend, model, effort)
+            return
 
         reviewed: dict[str, list[Finding]] = {}
         with Progress(
@@ -320,8 +328,9 @@ def review(
                 label = f"{p.name} ({backend})"
                 mechanical = [f for f in results.findings if f.location == location and f.source != "ai"]
                 try:
+                    original = p.read_text(errors="replace")
                     result = review_episode(
-                        strip_notes(p.read_text(errors="replace")),
+                        strip_notes(original),
                         location,
                         mechanical,
                         backend,
@@ -334,7 +343,13 @@ def review(
                     results.ai_reviews[label] = f"(AI review failed: {exc})"
                 else:
                     results.ai_reviews[label] = result.as_text()
-                    reviewed[location] = result.findings
+                    # the model read the text without wbcheck's notes; report lines in the real file
+                    for finding in result.findings:
+                        finding.line = locate_quote(finding.quote, original) or finding.line
+                    # keep what the whole-lesson pass said about this episode
+                    reviewed[location] = result.findings + [
+                        f for f in results.findings if f.location == location and f.code in LESSON_CODES
+                    ]
                     if result.dropped:
                         err.print(f"[yellow]{p.name}:[/] dropped {result.dropped} finding(s) with unverifiable quotes")
                 progress.advance(task)
@@ -366,6 +381,30 @@ def review(
             tmp.cleanup()
 
 
+def _review_whole_lesson(results, lesson_dir: Path, path: Path, backend: str, model: str | None, effort: str) -> None:
+    from checker.lesson_review import LESSON_CODES, lesson_files, review_lesson
+    from checker.refresh import merge_ai_review
+
+    err.print(f"AI review ({backend}) of the whole lesson...")
+    try:
+        trace, found, dropped = review_lesson(lesson_dir, backend, model=model, effort=effort)
+    except Exception as exc:  # noqa: BLE001 -- backend errors are unpredictable
+        err.print(f"[red]whole-lesson review failed:[/] {exc}")
+        raise typer.Exit(1) from exc
+    # replace earlier whole-lesson findings, keep the episode-by-episode ones
+    reviewed = {
+        name: [f for f in results.findings if f.source == "ai" and f.location == name and f.code not in LESSON_CODES]
+        + [f for f in found if f.location == name]
+        for name in lesson_files(lesson_dir)
+    }
+    results.ai_reviews[f"whole lesson ({backend})"] = trace
+    merge_ai_review(results, reviewed, lesson_dir, path)
+    Console().print(trace, markup=False)
+    for f in found:
+        Console().print(f"\n{f.code} {f.location}:{f.line}\n  {f.message}\n  Try: {f.hint}", markup=False)
+    err.print(f"[dim]{len(found)} finding(s), {dropped} dropped for unmatched quotes · saved {path}[/]")
+
+
 def _quarto_render(kind: str, render, md_text: str, out: Path, title: str) -> tuple[Path | None, bool]:
     try:
         rendered = render(md_text, out, report_title=title)
@@ -388,6 +427,19 @@ def _write_or_print(path: Path, text: str) -> None:
     err.print(f"[dim]wrote {path}[/]")
 
 
+def _edit_base(lesson_dir: Path | None, github_base: str | None) -> str | None:
+    """`.../blob/<default branch>`: GitHub only offers its edit button on a
+    branch, not on the commit the results were generated from."""
+    if lesson_dir is None or github_base is None:
+        return github_base
+    head = subprocess.run(
+        ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+        cwd=lesson_dir, capture_output=True, text=True, timeout=10,
+    )
+    branch = head.stdout.strip().removeprefix("origin/") or "main"
+    return f"{github_base.rsplit('/', 1)[0]}/{branch}"
+
+
 @app.command()
 def report(
     lesson: Annotated[Path, typer.Argument(help="Lesson directory whose saved results to render.")] = Path("."),
@@ -408,6 +460,14 @@ def report(
                      "matchers). `-` is stdout."),
     ] = None,
     open_html: Annotated[bool, typer.Option("--open", help="Open the HTML report in a browser.")] = False,
+    record: Annotated[
+        Path | None,
+        typer.Option("--record", help="Update a running review record (open, closed, history) in this file."),
+    ] = None,
+    audience: Annotated[
+        str | None,
+        typer.Option("--for", help="`authors`: a short, plain-language to-do list for lesson authors."),
+    ] = None,
     show_source: Annotated[
         bool, typer.Option("--show-source", help="Show the source line under each finding.")
     ] = False,
@@ -428,6 +488,7 @@ def report(
     Examples:
 
       wbcheck report . --md report.md        a markdown report
+      wbcheck report . --for authors --html todo.html   a short to-do list for authors
       wbcheck report . --json -              results JSON on stdout, for scripts
       wbcheck report . --sarif out.sarif     for the SARIF Viewer
       wbcheck report . --lines -             file:line:col lines for editors
@@ -437,6 +498,9 @@ def report(
 
     if min_severity not in ("error", "warning", "info") or source not in ("all", "mechanical", "ai"):
         err.print("[red]--min-severity must be error/warning/info and --source all/mechanical/ai[/]")
+        raise typer.Exit(2)
+    if audience not in (None, "authors"):
+        err.print("[red]--for only takes `authors`[/]")
         raise typer.Exit(2)
     path = results_path or default_results_path(lesson)
     if not path.exists():
@@ -464,6 +528,20 @@ def report(
         ]
         results = replace(results, findings=filtered)
 
+    if record is not None:
+        from checker.record import update_record
+
+        summary = update_record(
+            record,
+            results.findings,
+            (results.metadata.title if results.metadata else None) or results.target,
+            results.generated[:16].replace("T", " ") + " UTC"
+            + (f", {results.revision[:7]}" if results.revision else ""),
+            Path(results.lesson_dir) if results.lesson_dir else None,
+        )
+        err.print(f"[dim]wrote {record} · {summary}[/]")
+        if not any(x is not None for x in (md, html, pdf, json_out, sarif, lines_out)) and audience is None:
+            return
     if sarif is not None:
         from checker.editors import sarif_text
 
@@ -478,11 +556,11 @@ def report(
         err.print("[red]--html and --pdf need a file name[/]; only --md, --json, --sarif and --lines take `-`")
         raise typer.Exit(2)
     wrote_file = any(x is not None for x in (md, html, pdf, json_out, sarif, lines_out))
-    if not wrote_file:
+    if not wrote_file and audience is None:
         render_results(Console(), results, show_source=show_source)
         return
 
-    if not any(x is not None for x in (md, html, pdf, json_out)):
+    if audience is None and not any(x is not None for x in (md, html, pdf, json_out)):
         return  # only --sarif / --lines were asked for
 
     md_text = render_markdown(
@@ -500,6 +578,23 @@ def report(
         if results.metadata and results.metadata.title
         else results.title
     )
+    if audience == "authors":
+        from checker.author_report import render_for_authors
+
+        lesson_root = Path(results.lesson_dir) if results.lesson_dir else None
+        lesson_title = (results.metadata.title if results.metadata else None) or results.target
+        md_text = render_for_authors(
+            results.findings,
+            lesson_title,
+            lesson_root,
+            _edit_base(lesson_root, results.github_base),
+            not_reviewed=[k.split(" (")[0] for k, v in results.ai_reviews.items() if v.startswith("(AI review failed")],
+            checked=f"{results.generated[:10]}"
+            + (f", lesson version {results.revision[:7]}" if results.revision else ""),
+        )
+        qmd_title = "Lesson to-do list for authors"
+        if not wrote_file:
+            _write_or_print(Path("-"), md_text)
     if md is not None:
         _write_or_print(md, md_text)
     if json_out is not None:

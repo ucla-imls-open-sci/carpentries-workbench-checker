@@ -607,6 +607,9 @@ _RULES: tuple[Rule, ...] = (
 # -- AI2xx: AI review areas (checker/ai_review.py AREA_CODES) -------------------
 _AI_SEVERITY = ("The model chooses warning or info for each finding; warning is the documented default, "
                 "not an override.")
+_LESSON_LIMIT = ("A matched quote shows where the finding points, not that the judgment is right.",
+                 "The model reads the home page, learner profiles and episode source: not rendered pages "
+                 "or run code.")
 _AI_LIMIT = ("A matched quote shows where the finding points, not that the judgment is right.",
              "The model sees one episode's source text, the local glossary file, and the mechanical "
              "findings: not rendered pages, run code, other episodes, or learner profiles.")
@@ -671,6 +674,30 @@ _AI_RULES: tuple[Rule, ...] = (
          "before changing the lesson.",
          response="Run the example or check an authoritative source; keep the original if it's right.",
          references=("lab.reviewer.content",), limitations=_AI_LIMIT),
+    Rule("AI209", "ai-story", "a character's story does not hold together", "pedagogy", "review-criterion",
+         "ai-assisted", "warning", _AI_SEVERITY, _EP,
+         checks="The model traces each character across episodes.",
+         why="AI suggestion from reading the whole lesson together.",
+         response="Follow the character through the lesson and close the gap.",
+         references=("lab.reviewer.content",), limitations=_LESSON_LIMIT),
+    Rule("AI210", "ai-sequence", "something is needed before it is taught", "pedagogy", "review-criterion",
+         "ai-assisted", "warning", _AI_SEVERITY, _EP,
+         checks="The model looks for steps that arrive out of order.",
+         why="AI suggestion from reading the whole lesson together.",
+         response="Move or add the explanation.",
+         references=("lab.reviewer.content",), limitations=_LESSON_LIMIT),
+    Rule("AI211", "ai-practice", "an objective is never practised", "pedagogy", "review-criterion",
+         "ai-assisted", "warning", _AI_SEVERITY, _EP,
+         checks="The model maps objectives to exercises across the lesson.",
+         why="AI suggestion from reading the whole lesson together.",
+         response="Add or point to an exercise where the learner does it.",
+         references=("lab.reviewer.content",), limitations=_LESSON_LIMIT),
+    Rule("AI212", "ai-consistency", "passages disagree or repeat", "pedagogy", "review-criterion",
+         "ai-assisted", "warning", _AI_SEVERITY, _EP,
+         checks="The model compares passages across episodes.",
+         why="AI suggestion from reading the whole lesson together.",
+         response="Read both passages and keep one account.",
+         references=("lab.reviewer.content",), limitations=_LESSON_LIMIT),
 )
 
 RULES: dict[str, Rule] = {rule.code: rule for rule in _RULES + _AI_RULES}
