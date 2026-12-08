@@ -572,3 +572,10 @@ authors in CITATION.cff. Roles follow the CRediT taxonomy in [CREDITS.md](CREDIT
 ## License
 
 [BSD 3-Clause](LICENSE)
+
+## A to-do list for lesson authors
+
+`wbcheck report <lesson> --for authors --html todo.html` writes a short, plain-language
+version of the results: what to fix, what to discuss, and where each item is. Automated
+checks and AI suggestions are listed separately. With `--md todo.md` the text can be
+pasted into a GitHub issue.

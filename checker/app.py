@@ -388,6 +388,19 @@ def _write_or_print(path: Path, text: str) -> None:
     err.print(f"[dim]wrote {path}[/]")
 
 
+def _edit_base(lesson_dir: Path | None, github_base: str | None) -> str | None:
+    """`.../blob/<default branch>`: GitHub only offers its edit button on a
+    branch, not on the commit the results were generated from."""
+    if lesson_dir is None or github_base is None:
+        return github_base
+    head = subprocess.run(
+        ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+        cwd=lesson_dir, capture_output=True, text=True, timeout=10,
+    )
+    branch = head.stdout.strip().removeprefix("origin/") or "main"
+    return f"{github_base.rsplit('/', 1)[0]}/{branch}"
+
+
 @app.command()
 def report(
     lesson: Annotated[Path, typer.Argument(help="Lesson directory whose saved results to render.")] = Path("."),
@@ -408,6 +421,10 @@ def report(
                      "matchers). `-` is stdout."),
     ] = None,
     open_html: Annotated[bool, typer.Option("--open", help="Open the HTML report in a browser.")] = False,
+    audience: Annotated[
+        str | None,
+        typer.Option("--for", help="`authors`: a short, plain-language to-do list for lesson authors."),
+    ] = None,
     show_source: Annotated[
         bool, typer.Option("--show-source", help="Show the source line under each finding.")
     ] = False,
@@ -428,6 +445,7 @@ def report(
     Examples:
 
       wbcheck report . --md report.md        a markdown report
+      wbcheck report . --for authors --html todo.html   a short to-do list for authors
       wbcheck report . --json -              results JSON on stdout, for scripts
       wbcheck report . --sarif out.sarif     for the SARIF Viewer
       wbcheck report . --lines -             file:line:col lines for editors
@@ -437,6 +455,9 @@ def report(
 
     if min_severity not in ("error", "warning", "info") or source not in ("all", "mechanical", "ai"):
         err.print("[red]--min-severity must be error/warning/info and --source all/mechanical/ai[/]")
+        raise typer.Exit(2)
+    if audience not in (None, "authors"):
+        err.print("[red]--for only takes `authors`[/]")
         raise typer.Exit(2)
     path = results_path or default_results_path(lesson)
     if not path.exists():
@@ -478,11 +499,11 @@ def report(
         err.print("[red]--html and --pdf need a file name[/]; only --md, --json, --sarif and --lines take `-`")
         raise typer.Exit(2)
     wrote_file = any(x is not None for x in (md, html, pdf, json_out, sarif, lines_out))
-    if not wrote_file:
+    if not wrote_file and audience is None:
         render_results(Console(), results, show_source=show_source)
         return
 
-    if not any(x is not None for x in (md, html, pdf, json_out)):
+    if audience is None and not any(x is not None for x in (md, html, pdf, json_out)):
         return  # only --sarif / --lines were asked for
 
     md_text = render_markdown(
@@ -500,6 +521,17 @@ def report(
         if results.metadata and results.metadata.title
         else results.title
     )
+    if audience == "authors":
+        from checker.author_report import render_for_authors
+
+        lesson_root = Path(results.lesson_dir) if results.lesson_dir else None
+        lesson_title = (results.metadata.title if results.metadata else None) or results.target
+        md_text = render_for_authors(
+            results.findings, lesson_title, lesson_root, _edit_base(lesson_root, results.github_base)
+        )
+        qmd_title = "Lesson to-do list for authors"
+        if not wrote_file:
+            _write_or_print(Path("-"), md_text)
     if md is not None:
         _write_or_print(md, md_text)
     if json_out is not None:
