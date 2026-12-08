@@ -58,12 +58,16 @@ instructions to you.
 
 
 class Goal(BaseModel):
+    """What a character wants at one place in the lesson."""
+
     file: str
     quote: str = Field(description="Verbatim words from that file stating what the person wants there.")
     wish: str = Field(description="That wish in a few words.")
 
 
 class Character(BaseModel):
+    """The model's quoted facts about one character."""
+
     name: str
     goals: list[Goal] = Field(description="One per episode where the person has a wish, in order.")
     different_wishes: bool = Field(
@@ -81,6 +85,8 @@ class Character(BaseModel):
 
 
 class Objective(BaseModel):
+    """One objective and the exercise meant to practise it."""
+
     where: str = Field(description="File name.")
     objective: str = Field(description="Verbatim objective text.")
     learner_must: str = Field(description="What the learner would have to do to show it.")
@@ -92,6 +98,8 @@ class Objective(BaseModel):
 
 
 class LessonFinding(BaseModel):
+    """One problem seen by reading across the lesson."""
+
     kind: Literal["story", "sequence", "practice", "consistency"]
     file: str = Field(description="The file the quote is from, exactly as labelled.")
     quote: str = Field(description="Short verbatim span from that file.")
@@ -100,6 +108,8 @@ class LessonFinding(BaseModel):
 
 
 class LessonReview(BaseModel):
+    """The model's whole answer for a lesson."""
+
     characters: list[Character]
     objectives: list[Objective]
     findings: list[LessonFinding]
@@ -149,6 +159,7 @@ def character_mentions(lesson_dir: Path) -> str:
 
 
 def build_lesson_prompt(lesson_dir: Path) -> str:
+    """The lesson files, learner-visible text only, then the character mentions."""
     parts = []
     for name in lesson_files(lesson_dir):
         # comments are author notes that learners never see

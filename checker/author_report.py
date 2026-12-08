@@ -26,7 +26,10 @@ PLAIN_RULES = {
     "WB113": ("Write this page", "It still holds the starting template, so readers learn nothing from it."),
     "WB114": ("Fill in the missing glossary definitions", "Learners look up unfamiliar words here."),
     "WB115": ("Delete the note the checker left in the file", "It is a reminder for authors, not lesson text."),
-    "WB006": ("Update the lesson's stage in `config.yaml` when it is ready", "It tells readers how finished the lesson is."),
+    "WB006": (
+        "Update the lesson's stage in `config.yaml` when it is ready",
+        "It tells readers how finished the lesson is.",
+    ),
     "WB402": ("Consider trimming the objectives to four or fewer", "A long list is hard to teach in one episode."),
     "WB404": ("Consider writing out contractions", "Plain forms are easier to read and translate."),
 }
@@ -170,6 +173,7 @@ def render_for_authors(
     not_reviewed: list[str] | None = None,
     checked: str | None = None,
 ) -> str:
+    """The to-do list as markdown. `edit_base` is a GitHub blob URL on a branch."""
     order = _episode_order(lesson_dir)
     by_file: dict[str, list[Finding]] = {}
     for f in findings:

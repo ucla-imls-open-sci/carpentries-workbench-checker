@@ -535,7 +535,8 @@ def report(
             record,
             results.findings,
             (results.metadata.title if results.metadata else None) or results.target,
-            results.generated[:16].replace("T", " ") + " UTC" + (f", {results.revision[:7]}" if results.revision else ""),
+            results.generated[:16].replace("T", " ") + " UTC"
+            + (f", {results.revision[:7]}" if results.revision else ""),
             Path(results.lesson_dir) if results.lesson_dir else None,
         )
         err.print(f"[dim]wrote {record} · {summary}[/]")
@@ -588,7 +589,8 @@ def report(
             lesson_root,
             _edit_base(lesson_root, results.github_base),
             not_reviewed=[k.split(" (")[0] for k, v in results.ai_reviews.items() if v.startswith("(AI review failed")],
-            checked=f"{results.generated[:10]}" + (f", lesson version {results.revision[:7]}" if results.revision else ""),
+            checked=f"{results.generated[:10]}"
+            + (f", lesson version {results.revision[:7]}" if results.revision else ""),
         )
         qmd_title = "Lesson to-do list for authors"
         if not wrote_file:
