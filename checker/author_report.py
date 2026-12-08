@@ -33,6 +33,10 @@ PLAIN_RULES = {
 
 # AI rule code -> plain heading. Order is the order of importance.
 AI_TOPICS = {
+    "AI209": "The story does not hold together",
+    "AI211": "Learners never practise this",
+    "AI210": "This comes before it is taught",
+    "AI212": "Two parts disagree or repeat",
     "AI208": "Check that this is correct",
     "AI201": "A learning goal may be hard to check",
     "AI202": "An exercise may not test what was taught",

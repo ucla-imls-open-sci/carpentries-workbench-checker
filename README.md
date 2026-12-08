@@ -232,6 +232,10 @@ episode replaces that episode's earlier AI findings.
 | `AI206` | glossary gap, with a draft definition in the fix |
 | `AI207` | accessibility (alt text, color-only cues) |
 | `AI208` | accuracy |
+| `AI209` | story across episodes (`--whole-lesson`) |
+| `AI210` | order of teaching (`--whole-lesson`) |
+| `AI211` | objectives never practised (`--whole-lesson`) |
+| `AI212` | disagreement or repetition (`--whole-lesson`) |
 
 Each finding has a severity, a verbatim quote from the episode, the problem,
 a suggested fix, and a `scope` label that groups related findings into one
@@ -572,6 +576,15 @@ authors in CITATION.cff. Roles follow the CRediT taxonomy in [CREDITS.md](CREDIT
 ## License
 
 [BSD 3-Clause](LICENSE)
+
+## Review the lesson as a whole, and keep a record
+
+```bash
+wbcheck review <lesson> --whole-lesson          # story, order and practice across episodes
+wbcheck report <lesson> --record REVIEW.md      # running record: open, closed, history
+```
+
+The record keeps the boxes people tick and the notes they add when it is updated.
 
 ## A to-do list for lesson authors
 

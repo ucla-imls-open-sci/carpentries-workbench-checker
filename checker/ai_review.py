@@ -284,13 +284,34 @@ def to_findings(review: EpisodeReview, episode_text: str, location: str) -> Revi
                 scope=rf.scope,
             )
         )
-    return ReviewResult(summary=review.summary, findings=kept, dropped=dropped)
+    return ReviewResult(summary=review.summary, findings=_merge_glossary(kept), dropped=dropped)
+
+
+def _merge_glossary(findings: list[Finding]) -> list[Finding]:
+    """One glossary finding per episode: a row of "define this word" items
+    buries everything else."""
+    terms = [f for f in findings if f.code == AREA_CODES["glossary"]]
+    if len(terms) < 2:
+        return findings
+    first = min(terms, key=lambda f: f.line or 0)
+    words = "; ".join(dict.fromkeys(" ".join((f.quote or "").split())[:60] for f in terms))
+    first.message = f"{len(terms)} terms may need a definition, near: {words}."
+    first.hint = " ".join(dict.fromkeys(f.hint for f in terms if f.hint))
+    return [f for f in findings if f not in terms or f is first]
 
 
 # -- backends ------------------------------------------------------------------
 
 
-def _review_with_claude(system: str, glossary: str, user: str, model: str, effort: str) -> EpisodeReview:
+def _review_with_claude(
+    system: str,
+    glossary: str,
+    user: str,
+    model: str,
+    effort: str,
+    schema: type[BaseModel] = EpisodeReview,
+    think: bool = False,
+) -> BaseModel:
     import anthropic
 
     client = anthropic.Anthropic()
@@ -304,11 +325,11 @@ def _review_with_claude(system: str, glossary: str, user: str, model: str, effor
             "role": "user",
             "content": [
                 # glossary is the same for every episode of a lesson: cache it too
-                {"type": "text", "text": glossary, "cache_control": {"type": "ephemeral"}},
+                *([{"type": "text", "text": glossary, "cache_control": {"type": "ephemeral"}}] if glossary else []),
                 {"type": "text", "text": user},
             ],
         }],
-        output_format=EpisodeReview,
+        output_format=schema,
         output_config={"effort": effort},
         # On a safety-classifier refusal, re-run on a fallback model chosen by
         # the API instead of failing the episode.
@@ -331,31 +352,39 @@ OLLAMA_NUM_PREDICT = 8000
 OLLAMA_MIN_NUM_CTX = 32768
 
 
-def _ollama_limits(messages: list[dict]) -> dict[str, int]:
+def _ollama_limits(messages: list[dict], predict: int = OLLAMA_NUM_PREDICT) -> dict[str, int]:
     """Context and output limits for one request. The prompt size is estimated
     at 3 characters per token (on the high side), so a long episode gets a
     larger context instead of being cut off. WBCHECK_OLLAMA_NUM_CTX and
     WBCHECK_OLLAMA_NUM_PREDICT override."""
-    predict = int(os.environ.get("WBCHECK_OLLAMA_NUM_PREDICT") or OLLAMA_NUM_PREDICT)
+    predict = int(os.environ.get("WBCHECK_OLLAMA_NUM_PREDICT") or predict)
     needed = sum(len(m["content"]) for m in messages) // 3 + predict
     ctx = int(os.environ.get("WBCHECK_OLLAMA_NUM_CTX") or max(OLLAMA_MIN_NUM_CTX, -(-needed // 4096) * 4096))
     return {"num_ctx": ctx, "num_predict": predict}
 
 
-def _review_with_ollama(system: str, glossary: str, user: str, model: str, effort: str) -> EpisodeReview:
+def _review_with_ollama(
+    system: str,
+    glossary: str,
+    user: str,
+    model: str,
+    effort: str,
+    schema: type[BaseModel] = EpisodeReview,
+    think: bool = False,
+) -> BaseModel:
     import ollama
 
     client = ollama.Client(timeout=OLLAMA_TIMEOUT_SECONDS)
     messages = [{"role": "system", "content": system}, {"role": "user", "content": f"{glossary}\n\n{user}"}]
-    schema = EpisodeReview.model_json_schema()
-    schema["properties"]["findings"]["maxItems"] = MAX_FINDINGS
+    json_schema = schema.model_json_schema()
+    json_schema["properties"]["findings"]["maxItems"] = MAX_FINDINGS
     last_error: ValidationError | None = None
     # Local models occasionally miss the schema even when constrained; one
     # retry with the validation error usually fixes it.
     for _ in range(2):
-        limits = _ollama_limits(messages)
+        limits = _ollama_limits(messages, predict=32000 if think else OLLAMA_NUM_PREDICT)
         response = client.chat(
-            model=model, messages=messages, format=schema, think=False, options={"temperature": 0, **limits}
+            model=model, messages=messages, format=json_schema, think=think, options={"temperature": 0, **limits}
         )
         if getattr(response, "done_reason", None) == "length":
             raise RuntimeError(
@@ -366,7 +395,7 @@ def _review_with_ollama(system: str, glossary: str, user: str, model: str, effor
             raise RuntimeError("the episode did not fit in the model's context (raise WBCHECK_OLLAMA_NUM_CTX)")
         content = response.message.content or ""
         try:
-            return EpisodeReview.model_validate_json(content)
+            return schema.model_validate_json(content)
         except ValidationError as exc:
             last_error = exc
             messages += [

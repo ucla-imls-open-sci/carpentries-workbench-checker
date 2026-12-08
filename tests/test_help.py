@@ -82,7 +82,9 @@ def test_default_severity_matches_what_each_check_emits():
 
 
 def test_ai_area_codes_and_rules_agree():
-    assert set(AREA_CODES.values()) == {c for c in RULES if c.startswith("AI")}
+    from checker.lesson_review import LESSON_CODES
+
+    assert set(AREA_CODES.values()) | LESSON_CODES == {c for c in RULES if c.startswith("AI")}
 
 
 def test_wb012_is_labelled_operational():

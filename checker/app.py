@@ -268,6 +268,10 @@ EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")  # the CLI never loads
 def review(
     target: Annotated[str, typer.Argument(help="Lesson directory, or a git URL to clone and review.")] = ".",
     episode: Annotated[str | None, typer.Option(help="Only review this episode file (by filename).")] = None,
+    whole_lesson: Annotated[
+        bool,
+        typer.Option("--whole-lesson", help="Review story, order and practice across all episodes together."),
+    ] = False,
     backend: Annotated[str, typer.Option(help=f"One of: {', '.join(AI_BACKENDS)}.")] = "ollama",
     model: Annotated[str | None, typer.Option(help="Override the backend's default model.")] = None,
     effort: Annotated[
@@ -291,6 +295,7 @@ def review(
         err.print(f"[red]unknown effort[/] `{effort}`, expected one of {', '.join(EFFORT_LEVELS)}")
         raise typer.Exit(2)
     from checker.ai_review import locate_quote, review_episode
+    from checker.lesson_review import LESSON_CODES
 
     # Always refresh first (under a second): the review then works from
     # mechanical findings and file hashes that match the text it reads.
@@ -304,6 +309,9 @@ def review(
                 err.print(f"[red]no episode named[/] `{episode}` under episodes/")
                 raise typer.Exit(2)
         glossary_text = _read_glossary(lesson_dir)
+        if whole_lesson:
+            _review_whole_lesson(results, lesson_dir, path, backend, model, effort)
+            return
 
         reviewed: dict[str, list[Finding]] = {}
         with Progress(
@@ -338,7 +346,10 @@ def review(
                     # the model read the text without wbcheck's notes; report lines in the real file
                     for finding in result.findings:
                         finding.line = locate_quote(finding.quote, original) or finding.line
-                    reviewed[location] = result.findings
+                    # keep what the whole-lesson pass said about this episode
+                    reviewed[location] = result.findings + [
+                        f for f in results.findings if f.location == location and f.code in LESSON_CODES
+                    ]
                     if result.dropped:
                         err.print(f"[yellow]{p.name}:[/] dropped {result.dropped} finding(s) with unverifiable quotes")
                 progress.advance(task)
@@ -368,6 +379,30 @@ def review(
     finally:
         if tmp is not None:
             tmp.cleanup()
+
+
+def _review_whole_lesson(results, lesson_dir: Path, path: Path, backend: str, model: str | None, effort: str) -> None:
+    from checker.lesson_review import LESSON_CODES, lesson_files, review_lesson
+    from checker.refresh import merge_ai_review
+
+    err.print(f"AI review ({backend}) of the whole lesson...")
+    try:
+        trace, found, dropped = review_lesson(lesson_dir, backend, model=model, effort=effort)
+    except Exception as exc:  # noqa: BLE001 -- backend errors are unpredictable
+        err.print(f"[red]whole-lesson review failed:[/] {exc}")
+        raise typer.Exit(1) from exc
+    # replace earlier whole-lesson findings, keep the episode-by-episode ones
+    reviewed = {
+        name: [f for f in results.findings if f.source == "ai" and f.location == name and f.code not in LESSON_CODES]
+        + [f for f in found if f.location == name]
+        for name in lesson_files(lesson_dir)
+    }
+    results.ai_reviews[f"whole lesson ({backend})"] = trace
+    merge_ai_review(results, reviewed, lesson_dir, path)
+    Console().print(trace, markup=False)
+    for f in found:
+        Console().print(f"\n{f.code} {f.location}:{f.line}\n  {f.message}\n  Try: {f.hint}", markup=False)
+    err.print(f"[dim]{len(found)} finding(s), {dropped} dropped for unmatched quotes · saved {path}[/]")
 
 
 def _quarto_render(kind: str, render, md_text: str, out: Path, title: str) -> tuple[Path | None, bool]:
@@ -425,6 +460,10 @@ def report(
                      "matchers). `-` is stdout."),
     ] = None,
     open_html: Annotated[bool, typer.Option("--open", help="Open the HTML report in a browser.")] = False,
+    record: Annotated[
+        Path | None,
+        typer.Option("--record", help="Update a running review record (open, closed, history) in this file."),
+    ] = None,
     audience: Annotated[
         str | None,
         typer.Option("--for", help="`authors`: a short, plain-language to-do list for lesson authors."),
@@ -489,6 +528,19 @@ def report(
         ]
         results = replace(results, findings=filtered)
 
+    if record is not None:
+        from checker.record import update_record
+
+        summary = update_record(
+            record,
+            results.findings,
+            (results.metadata.title if results.metadata else None) or results.target,
+            results.generated[:16].replace("T", " ") + " UTC" + (f", {results.revision[:7]}" if results.revision else ""),
+            Path(results.lesson_dir) if results.lesson_dir else None,
+        )
+        err.print(f"[dim]wrote {record} · {summary}[/]")
+        if not any(x is not None for x in (md, html, pdf, json_out, sarif, lines_out)) and audience is None:
+            return
     if sarif is not None:
         from checker.editors import sarif_text
 
