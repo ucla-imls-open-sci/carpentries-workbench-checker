@@ -377,7 +377,8 @@ def _review_with_ollama(
     client = ollama.Client(timeout=OLLAMA_TIMEOUT_SECONDS)
     messages = [{"role": "system", "content": system}, {"role": "user", "content": f"{glossary}\n\n{user}"}]
     json_schema = schema.model_json_schema()
-    json_schema["properties"]["findings"]["maxItems"] = MAX_FINDINGS
+    if "findings" in json_schema["properties"]:
+        json_schema["properties"]["findings"]["maxItems"] = MAX_FINDINGS
     last_error: ValidationError | None = None
     # Local models occasionally miss the schema even when constrained; one
     # retry with the validation error usually fixes it.
