@@ -37,9 +37,16 @@ def test_ai_points_are_merged_capped_and_labelled(tmp_path):
 
 def test_works_without_lesson_files():
     out = render_for_authors([_ai("AI206", 3, "The term 'IP' is unexplained.")], "Demo")
-    assert "Words to consider: IP." in out
+    assert "**Words to consider: IP**" in out
 
 
 def test_a_bare_verdict_keeps_the_next_sentence():
     out = render_for_authors([_ai("AI208", 3, "This is misleading. Compilers link libraries.")], "Demo")
-    assert "This is misleading. Compilers link libraries." in out
+    assert "**This is misleading. Compilers link libraries**" in out
+
+
+def test_unfinished_review_and_housekeeping_are_shown_honestly(tmp_path):
+    note = Finding("warning", "x", "x", location="episodes/one.md", line=11, code="WB115")
+    out = render_for_authors([note], "Demo", _lesson(tmp_path), not_reviewed=["two.md"])
+    assert "did not finish for: two.md" in out
+    assert out.index("Nothing to fix.") < out.index("## Later")

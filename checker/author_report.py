@@ -17,6 +17,8 @@ import yaml
 from checker.report import Finding
 
 AI_PER_FILE = 3
+# Real, but they do not stop anyone from teaching the lesson.
+HOUSEKEEPING = {"WB006", "WB115", "WB402", "WB404"}
 
 # code -> (what to do, why it matters to learners)
 PLAIN_RULES = {
@@ -143,7 +145,8 @@ def _merge_ai(items: list[Finding]) -> list[tuple[Finding, str]]:
             if match := _TERM_RE.search(f.message):
                 if match.group(1) not in terms:
                     terms.append(match.group(1))
-        key = (f.code,) if f.code == "AI206" else (f.code, f.line)
+        # several rules on the same line are one job for the author
+        key = ("AI206",) if f.code == "AI206" else ("line", f.line)
         if key not in seen:
             seen.add(key)
             merged.append((f, _first_sentence(f.message)))
@@ -160,6 +163,8 @@ def render_for_authors(
     lesson_title: str,
     lesson_dir: Path | None = None,
     edit_base: str | None = None,
+    not_reviewed: list[str] | None = None,
+    checked: str | None = None,
 ) -> str:
     order = _episode_order(lesson_dir)
     by_file: dict[str, list[Finding]] = {}
@@ -173,10 +178,10 @@ def render_for_authors(
     for loc in files:
         lines, label = cache[loc], _file_label(loc, cache[loc], order)
         rules = sorted((f for f in by_file[loc] if f.source != "ai"), key=Finding.sort_key)
-        for bucket, wanted in ((fix, ("error", "warning")), (optional, ("info",))):
+        for bucket, later in ((fix, False), (optional, True)):
             block = []
             for f in rules:
-                if f.severity not in wanted:
+                if (f.severity == "info" or f.code in HOUSEKEEPING) != later:
                     continue
                 title, why = PLAIN_RULES.get(f.code, (_first_sentence(f.message), f.hint))
                 block += _item(title, _where(f, lines, edit_base), _snippet(f, lines), why)
@@ -187,7 +192,8 @@ def render_for_authors(
             consider += [f"### {label}", ""]
             for f, why in ai[:AI_PER_FILE]:
                 topic = AI_TOPICS.get(f.code, "Something to look at")
-                consider += _item(topic, _where(f, lines, edit_base), _snippet(f, lines), why)
+                label_text = topic + (" (the text changed since the AI read it)" if f.stale else "")
+                consider += _item(why.rstrip("."), _where(f, lines, edit_base), _snippet(f, lines), f"{label_text}.")
             hidden += max(0, len(ai) - AI_PER_FILE)
 
     out = [
@@ -201,6 +207,13 @@ def render_for_authors(
         "A few words: an *episode* is one section of the lesson, like a chapter. An *objective* is "
         "what a learner can do afterwards. A *challenge* is an exercise.",
         "",
+        *([f"Checked {checked}.", ""] if checked else []),
+        *(
+            ["**The AI review did not finish for: " + ", ".join(not_reviewed) + ".** "
+             "Nothing about the AI points there means they passed.", ""]
+            if not_reviewed
+            else []
+        ),
         "## Fix these",
         "",
         "Automated checks found these.",
@@ -218,5 +231,5 @@ def render_for_authors(
         if hidden:
             out += [f"{hidden} lower-priority AI suggestions are only in the full report.", ""]
     if optional:
-        out += ["## Optional", ""] + optional
+        out += ["## Later", ""] + optional
     return "\n".join(out).rstrip() + "\n"

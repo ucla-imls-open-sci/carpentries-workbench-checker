@@ -208,7 +208,7 @@ def _install_fake_ollama(monkeypatch, contents, calls):
         def __init__(self, timeout=None):
             self.timeout = timeout
 
-        def chat(self, model, messages, format, options):
+        def chat(self, model, messages, format, options, think=None):
             calls.append({"model": model, "messages": list(messages), "format": format, "timeout": self.timeout})
             content = contents[len(calls) - 1]
             return types.SimpleNamespace(message=types.SimpleNamespace(content=content))
@@ -222,7 +222,7 @@ def test_ollama_backend_constrains_to_schema(monkeypatch):
     _install_fake_ollama(monkeypatch, [good], calls)
     result = review_episode(EPISODE, "e.md", [], "ollama")
     assert calls[0]["model"] == ai_review.DEFAULT_MODELS["ollama"]
-    assert calls[0]["format"] == EpisodeReview.model_json_schema()
+    assert calls[0]["format"]["properties"]["findings"]["maxItems"] == 12
     assert calls[0]["timeout"] == ai_review.OLLAMA_TIMEOUT_SECONDS  # never an unbounded wait
     assert len(result.findings) == 1
 
@@ -269,3 +269,25 @@ def test_locate_quote_survives_expanding_case_folds():
     # ß casefolds to "ss": the position map must grow with it
     assert locate_quote("abcdefgh", "ß" * 20 + "\nabcdefgh") == 2
     assert locate_quote("Straße ist hier lang", "one\ntwo Straße ist hier lang") == 2
+
+
+def test_locate_quote_rejects_elision_across_paragraphs():
+    assert locate_quote("alpha beta ... gamma delta", "alpha beta\n\nsomething else\n\ngamma delta") is None
+
+
+def test_ollama_backend_sets_limits_and_rejects_a_cut_off_review(monkeypatch):
+    seen = {}
+
+    class Client:
+        def __init__(self, timeout=None):
+            pass
+
+        def chat(self, **kwargs):
+            seen.update(kwargs)
+            return types.SimpleNamespace(message=types.SimpleNamespace(content=""), done_reason="length")
+
+    monkeypatch.setitem(sys.modules, "ollama", types.SimpleNamespace(Client=Client))
+    with pytest.raises(RuntimeError, match="output limit"):
+        review_episode(EPISODE, "episodes/x.md", [], "ollama")
+    assert seen["options"]["num_ctx"] >= 32768
+    assert seen["options"]["num_predict"] == 8000

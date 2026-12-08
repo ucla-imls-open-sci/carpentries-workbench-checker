@@ -290,7 +290,7 @@ def review(
     if effort not in EFFORT_LEVELS:
         err.print(f"[red]unknown effort[/] `{effort}`, expected one of {', '.join(EFFORT_LEVELS)}")
         raise typer.Exit(2)
-    from checker.ai_review import review_episode
+    from checker.ai_review import locate_quote, review_episode
 
     # Always refresh first (under a second): the review then works from
     # mechanical findings and file hashes that match the text it reads.
@@ -320,8 +320,9 @@ def review(
                 label = f"{p.name} ({backend})"
                 mechanical = [f for f in results.findings if f.location == location and f.source != "ai"]
                 try:
+                    original = p.read_text(errors="replace")
                     result = review_episode(
-                        strip_notes(p.read_text(errors="replace")),
+                        strip_notes(original),
                         location,
                         mechanical,
                         backend,
@@ -334,6 +335,9 @@ def review(
                     results.ai_reviews[label] = f"(AI review failed: {exc})"
                 else:
                     results.ai_reviews[label] = result.as_text()
+                    # the model read the text without wbcheck's notes; report lines in the real file
+                    for finding in result.findings:
+                        finding.line = locate_quote(finding.quote, original) or finding.line
                     reviewed[location] = result.findings
                     if result.dropped:
                         err.print(f"[yellow]{p.name}:[/] dropped {result.dropped} finding(s) with unverifiable quotes")
@@ -527,7 +531,12 @@ def report(
         lesson_root = Path(results.lesson_dir) if results.lesson_dir else None
         lesson_title = (results.metadata.title if results.metadata else None) or results.target
         md_text = render_for_authors(
-            results.findings, lesson_title, lesson_root, _edit_base(lesson_root, results.github_base)
+            results.findings,
+            lesson_title,
+            lesson_root,
+            _edit_base(lesson_root, results.github_base),
+            not_reviewed=[k.split(" (")[0] for k, v in results.ai_reviews.items() if v.startswith("(AI review failed")],
+            checked=f"{results.generated[:10]}" + (f", lesson version {results.revision[:7]}" if results.revision else ""),
         )
         qmd_title = "Lesson to-do list for authors"
         if not wrote_file:

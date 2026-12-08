@@ -20,6 +20,7 @@ Design (issues #25, #26):
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -155,6 +156,11 @@ Rules for findings:
 - Skip lesson-wide items (setup instructions, prerequisites list, whether the
   target audience is specific); they're outside this per-episode review.
 - Use scope to group findings that one pull request would fix together.
+- Before reporting a problem, check whether a nearby explanation, exercise, or
+  solution already resolves it. Say what the learner cannot do as a result.
+- Do not call a statement wrong without naming the context it depends on (tool,
+  package manager, version, platform) and how to verify it.
+- Report one underlying problem once, even if it shows up in several places.
 - Write for someone building their first lesson. Start message with one short
   plain sentence that makes sense on its own. Avoid teaching jargon such as
   "formative assessment" or "scaffolding", and do not use em dashes.
@@ -231,7 +237,8 @@ def locate_quote(quote: str, text: str) -> int | None:
     """1-indexed line in `text` where `quote` occurs, tolerant of whitespace,
     smart quotes, markdown emphasis, and "..." elisions between fragments;
     None if it isn't there. Each fragment must be at least 8 characters so an
-    elided quote can't match on trivia."""
+    elided quote can't match on trivia, and an elision may not skip over a
+    paragraph break."""
     haystack, index = _normalize_with_map(text)
     fragments = [_normalize_with_map(part)[0].strip() for part in _ELLIPSIS_RE.split(quote)]
     fragments = [f for f in fragments if f]
@@ -239,13 +246,16 @@ def locate_quote(quote: str, text: str) -> int | None:
         return None
     pos = 0
     first_hit = None
+    previous_end = None
     for frag in fragments:
         hit = haystack.find(frag, pos)
         if hit == -1:
             return None
         if first_hit is None:
             first_hit = hit
-        pos = hit + len(frag)
+        if previous_end is not None and re.search(r"\n\s*\n", text[index[previous_end - 1] : index[hit]]):
+            return None
+        pos = previous_end = hit + len(frag)
     assert first_hit is not None
     return text.count("\n", 0, index[first_hit]) + 1
 
@@ -315,6 +325,21 @@ def _review_with_claude(system: str, glossary: str, user: str, model: str, effor
 
 
 OLLAMA_TIMEOUT_SECONDS = 900  # generous for a 9B model on a laptop, but never infinite
+# Without these, Ollama may silently truncate the prompt to a small default
+# context (#66), and a model that loops generates until the timeout.
+OLLAMA_NUM_PREDICT = 8000
+OLLAMA_MIN_NUM_CTX = 32768
+
+
+def _ollama_limits(messages: list[dict]) -> dict[str, int]:
+    """Context and output limits for one request. The prompt size is estimated
+    at 3 characters per token (on the high side), so a long episode gets a
+    larger context instead of being cut off. WBCHECK_OLLAMA_NUM_CTX and
+    WBCHECK_OLLAMA_NUM_PREDICT override."""
+    predict = int(os.environ.get("WBCHECK_OLLAMA_NUM_PREDICT") or OLLAMA_NUM_PREDICT)
+    needed = sum(len(m["content"]) for m in messages) // 3 + predict
+    ctx = int(os.environ.get("WBCHECK_OLLAMA_NUM_CTX") or max(OLLAMA_MIN_NUM_CTX, -(-needed // 4096) * 4096))
+    return {"num_ctx": ctx, "num_predict": predict}
 
 
 def _review_with_ollama(system: str, glossary: str, user: str, model: str, effort: str) -> EpisodeReview:
@@ -323,11 +348,22 @@ def _review_with_ollama(system: str, glossary: str, user: str, model: str, effor
     client = ollama.Client(timeout=OLLAMA_TIMEOUT_SECONDS)
     messages = [{"role": "system", "content": system}, {"role": "user", "content": f"{glossary}\n\n{user}"}]
     schema = EpisodeReview.model_json_schema()
+    schema["properties"]["findings"]["maxItems"] = MAX_FINDINGS
     last_error: ValidationError | None = None
     # Local models occasionally miss the schema even when constrained; one
     # retry with the validation error usually fixes it.
     for _ in range(2):
-        response = client.chat(model=model, messages=messages, format=schema, options={"temperature": 0})
+        limits = _ollama_limits(messages)
+        response = client.chat(
+            model=model, messages=messages, format=schema, think=False, options={"temperature": 0, **limits}
+        )
+        if getattr(response, "done_reason", None) == "length":
+            raise RuntimeError(
+                f"review stopped at the {limits['num_predict']}-token output limit, so it is incomplete "
+                "(raise WBCHECK_OLLAMA_NUM_PREDICT or try another model)"
+            )
+        if (getattr(response, "prompt_eval_count", None) or 0) >= limits["num_ctx"]:
+            raise RuntimeError("the episode did not fit in the model's context (raise WBCHECK_OLLAMA_NUM_CTX)")
         content = response.message.content or ""
         try:
             return EpisodeReview.model_validate_json(content)
