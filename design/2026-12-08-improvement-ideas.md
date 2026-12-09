@@ -15,7 +15,7 @@ From a human-checked external review. Use these until #29 gives a real golden se
 
 ## Next, in order
 
-1. Objectives: use the same "model quotes facts, code decides" method as the story check. Ask for what each exercise hands to the learner, and compare it with what the objective says the learner finds or produces.
+1. (Done on branch ai-objectives-check, scored 2026-12-09: qwen3:30b flags 1 of 16, the dependency-license objective; solution blocks and teaching text do not count as handed over.) Objectives: use the same "model quotes facts, code decides" method as the story check. Ask for what each exercise hands to the learner, and compare it with what the objective says the learner finds or produces.
 2. Remove repeats in the whole-lesson pass (the same AI210 point came out three times).
 3. Stop reading a lesson learned ("he assumed X") as a changed goal.
 4. Run the same pass with a frontier model and gpt-oss:20b, to separate model limits from prompt limits.

@@ -37,16 +37,20 @@ no episode is an audience description, not a story character: leave them out.
 
 Then fill in `objectives`: every lesson and episode objective, with the heading
 of the exercise where a learner practises it. Discussion, sorting and quiz
-exercises count when they use the skill. Write "none" only when no exercise
-does, for example when learners must find something but the exercise hands it to
-them.
+exercises count when they use the skill. Use "none" only when no exercise does.
+Then copy two things from that exercise, word for word. `task_quote` is the words
+that tell the learner what to do or produce. `handed_quote` is any text in the
+exercise, or in the table, list or code block it gives the learner (never its
+solution, which the learner sees only after trying), that already
+states what the objective says the learner finds or produces. Leave it empty
+when the learner has to work that out. Do not judge whether the exercise is
+enough: only copy.
 
 Then report at most {MAX_LESSON_FINDINGS} findings, most important first:
 - story: a character vanishes, changes goal without explanation, or never
   reaches an ending.
 - sequence: something is needed before it is taught, or an episode does not
   prepare the next one.
-- practice: an objective that no exercise makes the learner do.
 - consistency: two passages that disagree, or repeat without adding anything.
 
 Each finding names the episode file and copies one short span from that file
@@ -85,15 +89,21 @@ class Character(BaseModel):
 
 
 class Objective(BaseModel):
-    """One objective and the exercise meant to practise it."""
+    """One objective and the quoted facts about the exercise meant to practise it."""
 
     where: str = Field(description="File name.")
     objective: str = Field(description="Verbatim objective text.")
-    learner_must: str = Field(description="What the learner would have to do to show it.")
+    learner_must: str = Field(
+        description="What the objective says the learner finds or produces, in a few words."
+    )
     exercise: str = Field(description="Heading of the closest exercise, or 'none'.")
-    does_that: bool = Field(
-        description="True only if the exercise makes the learner do learner_must. False if it hands over "
-        "the thing they were meant to find, or asks for something easier."
+    task_quote: str = Field(
+        description="Verbatim words from the exercise telling the learner what to do or produce. "
+        "Empty if there is no exercise."
+    )
+    handed_quote: str = Field(
+        description="Verbatim words from the exercise, or from material it gives the learner, that already "
+        "state what learner_must names. Empty if the learner has to find or produce it."
     )
 
 
@@ -170,23 +180,75 @@ def build_lesson_prompt(lesson_dir: Path) -> str:
     return "\n\n".join(parts)
 
 
-def _trace(review: LessonReview) -> str:
+_DIV_RE = re.compile(r"^\s*(:{3,})\s*(\w[\w-]*)?")
+_ANSWER_DIVS = frozenset({"solution", "instructor"})
+_EXERCISE_DIVS = frozenset({"challenge", "discussion", "hint"})
+
+
+def div_stack(text: str, line: int) -> list[str]:
+    """Names of the `:::` blocks that enclose 1-indexed `line`, outermost first."""
+    stack: list[str] = []
+    for raw in text.splitlines()[: line]:
+        if not (m := _DIV_RE.match(raw)):
+            continue
+        if m.group(2):
+            stack.append(m.group(2))
+        elif stack:
+            stack.pop()
+    return stack
+
+
+def _handed(stack: list[str]) -> bool:
+    """True if text with this block stack is in front of a learner who is doing
+    an exercise: inside the exercise, and not in its solution or the teacher's notes."""
+    return bool(_EXERCISE_DIVS & set(stack)) and not _ANSWER_DIVS & set(stack)
+
+
+def objective_gap(o: Objective, found_in, stack_of) -> str | None:
+    """Why no exercise makes the learner do `o`, or None. The model only quotes;
+    this decides. A quote that is not in the lesson counts for nothing, and
+    neither does an "answer" that sits in a solution block or in teaching text
+    outside the exercise."""
+    ex = o.exercise.strip().lower()
+    if ex in ("", "none") or not o.task_quote.strip() or not found_in(o.task_quote):
+        return f"No exercise makes learners do this: {o.learner_must.rstrip('.')}."
+    if o.handed_quote.strip() and found_in(o.handed_quote) and _handed(stack_of(o.handed_quote)):
+        return (
+            f"The exercise \"{o.exercise.strip()}\" already gives learners what this objective "
+            f"asks them to find or produce: \"{' '.join(o.handed_quote.split())[:160]}\""
+        )
+    return None
+
+
+def _trace(review: LessonReview, found_in, stack_of) -> str:
     out = [f"- {c.name}: " + " -> ".join(f"{g.wish} ({Path(g.file).name})" for g in c.goals)
            for c in review.characters]
-    gaps = [o for o in review.objectives if not o.does_that]
+    gaps = [o for o in review.objectives if objective_gap(o, found_in, stack_of)]
     out.append(f"- Objectives not practised: {len(gaps)} of {len(review.objectives)}")
     out += [f"  - {Path(o.where).name}: {o.objective}" for o in gaps]
     return "\n".join(out)
 
 
-def _derived(review: LessonReview, lesson_dir: Path, names: list[str]) -> list[LessonFinding]:
-    """Findings that follow from the model's quoted facts. The model tends to
-    excuse a gap it has just described, so code makes the call."""
+def _finder(lesson_dir: Path, names: list[str]):
+    """(found_in, stack_of): the lesson file that holds a quote, and the `:::`
+    blocks around its first match. found_in gives None when it isn't there."""
     texts = {n: (lesson_dir / n).read_text(errors="replace") for n in names}
 
     def found_in(quote: str) -> str | None:
         return next((n for n, text in texts.items() if quote.strip() and locate_quote(quote, text)), None)
 
+    def stack_of(quote: str) -> list[str]:
+        for text in texts.values():
+            if quote.strip() and (line := locate_quote(quote, text)):
+                return div_stack(text, line)
+        return []
+
+    return found_in, stack_of
+
+
+def _derived(review: LessonReview, found_in, stack_of) -> list[LessonFinding]:
+    """Findings that follow from the model's quoted facts. The model tends to
+    excuse a gap it has just described, so code makes the call."""
     out = []
     for c in review.characters:
         real = [(g, found_in(g.quote)) for g in c.goals]
@@ -209,11 +271,10 @@ def _derived(review: LessonReview, lesson_dir: Path, names: list[str]) -> list[L
                 suggested_fix=f"Add a short passage or exercise where {c.name} decides and says why.",
             ))
     for o in review.objectives:
-        if not o.does_that and (where := found_in(o.objective)):
+        if (problem := objective_gap(o, found_in, stack_of)) and (where := found_in(o.objective)):
             out.append(LessonFinding(
-                kind="practice", file=where, quote=o.objective,
-                problem=f"No exercise makes learners do this: {o.learner_must.rstrip('.')}.",
-                suggested_fix="Add that step to an exercise, or reword the objective.",
+                kind="practice", file=where, quote=o.objective, problem=problem,
+                suggested_fix="Make the learner do that step, or reword the objective.",
             ))
     return out
 
@@ -228,9 +289,10 @@ def review_lesson(
     )
     names = lesson_files(lesson_dir)
     kept, dropped = [], 0
-    derived = _derived(review, lesson_dir, names)
-    # story findings come only from the quoted facts; the model's own repeat them
-    extra = [f for f in review.findings if f.kind != "story"]
+    found_in, stack_of = _finder(lesson_dir, names)
+    derived = _derived(review, found_in, stack_of)
+    # story and practice findings come only from the quoted facts; the model's own repeat them
+    extra = [f for f in review.findings if f.kind not in ("story", "practice")]
     for item in [*derived, *extra][:MAX_LESSON_FINDINGS]:
         name = next((n for n in names if n == item.file or Path(n).name == Path(item.file).name), None)
         line = locate_quote(item.quote, (lesson_dir / name).read_text(errors="replace")) if name else None
@@ -241,4 +303,4 @@ def review_lesson(
             "warning", "ai", item.problem, location=name, hint=item.suggested_fix, line=line,
             code=KIND_CODES[item.kind], quote=item.quote, source="ai", scope="whole lesson",
         ))
-    return _trace(review), kept, dropped
+    return _trace(review, found_in, stack_of), kept, dropped
