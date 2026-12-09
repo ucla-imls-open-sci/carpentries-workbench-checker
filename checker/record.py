@@ -13,6 +13,7 @@ from pathlib import Path
 
 from checker.ai_review import locate_quote
 from checker.author_report import _first_sentence
+from checker.glossary import merge_glossary
 from checker.report import Finding
 
 _ITEM_RE = re.compile(r"^- \[( |x)\] (.*?) <!-- id:(\w+) -->$")
@@ -52,6 +53,7 @@ def update_record(
     old, history = _parse(path.read_text()) if path.is_file() else ({}, [])
     now: dict[str, dict] = {}
     # whole-lesson points first, so they win when two point at the same text
+    findings = merge_glossary(findings, lesson_dir)
     order = sorted(findings, key=lambda f: (f.source == "ai", not (f.code or "") >= "AI209", f.location or ""))
     for f in order:
         if f.severity == "info" or f.stale:
@@ -67,7 +69,8 @@ def update_record(
             continue
         now[ident] = {
             "done": False,
-            "text": f"{kind}: {_first_sentence(f.message)} ({f.location}:{f.line or 1})",
+            "text": f"{kind}: {f.message if f.code == 'AI206' else _first_sentence(f.message)} "
+            f"({f.location}:{f.line or 1})",
             "extra": [f"  > {quote}"] if quote else [],
         }
 

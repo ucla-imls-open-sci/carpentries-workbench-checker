@@ -14,6 +14,7 @@ from pathlib import Path
 
 import yaml
 
+from checker.glossary import merge_glossary
 from checker.report import Finding
 
 AI_PER_FILE = 3
@@ -51,7 +52,6 @@ AI_TOPICS = {
 
 _HEADING_RE = re.compile(r"^(#{2,4})\s+(.*\S)")
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
-_TERM_RE = re.compile(r"term ['‘\"“]([^'’\"”]+)['’\"”]", re.IGNORECASE)
 
 
 def _read_lines(lesson_dir: Path | None, location: str) -> list[str]:
@@ -141,27 +141,17 @@ def _item(title: str, where: str, snippet: str | None, why: str | None) -> list[
 
 
 def _merge_ai(items: list[Finding]) -> list[tuple[Finding, str]]:
-    """One entry per (rule, line); all missing-definition points become one."""
+    """One entry per line."""
     ranked = list(AI_TOPICS)
     items = sorted(items, key=lambda f: (ranked.index(f.code) if f.code in ranked else len(ranked), f.line or 0))
     merged: list[tuple[Finding, str]] = []
-    seen: set[tuple] = set()
-    terms: list[str] = []
+    seen: set[int | None] = set()
     for f in items:
-        if f.code == "AI206":
-            if match := _TERM_RE.search(f.message):
-                if match.group(1) not in terms:
-                    terms.append(match.group(1))
         # several rules on the same line are one job for the author
-        key = ("AI206",) if f.code == "AI206" else ("line", f.line)
-        if key not in seen:
-            seen.add(key)
-            merged.append((f, _first_sentence(f.message)))
-    if terms:
-        merged = [
-            (f, "Words to consider: " + ", ".join(terms) + ".") if f.code == "AI206" else (f, why)
-            for f, why in merged
-        ]
+        if f.line not in seen:
+            seen.add(f.line)
+            # a list of words is not a sentence to be cut short
+            merged.append((f, f.message if f.code == "AI206" else _first_sentence(f.message)))
     return merged
 
 
@@ -174,6 +164,7 @@ def render_for_authors(
     checked: str | None = None,
 ) -> str:
     """The to-do list as markdown. `edit_base` is a GitHub blob URL on a branch."""
+    findings = merge_glossary(findings, lesson_dir)
     order = _episode_order(lesson_dir)
     by_file: dict[str, list[Finding]] = {}
     for f in findings:

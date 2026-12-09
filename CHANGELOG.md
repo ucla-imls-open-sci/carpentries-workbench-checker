@@ -7,6 +7,7 @@
 - `report --record FILE`: a running review record (open, closed, one history line per run) that keeps people's ticks and notes.
 - `review --whole-lesson` (experimental): story, objective practice, order and consistency across episodes (`AI209` to `AI212`).
 - `WB206`: a solution block with nothing in it.
+- Reports and the record show one glossary item for the whole lesson, without words the glossary already defines.
 
 ### Changed
 - Ollama reviews set a context size and an output limit (`WBCHECK_OLLAMA_NUM_CTX`, `WBCHECK_OLLAMA_NUM_PREDICT`), and a cut-off review is reported as failed.

@@ -30,7 +30,8 @@ def test_ai_points_are_merged_capped_and_labelled(tmp_path):
     findings += [_ai("AI204", n, "Too much here.") for n in range(1, 7)]
     out = render_for_authors(findings, "Demo", _lesson(tmp_path))
     assert "## Talk about these" in out
-    assert out.count("- [ ]") == AI_PER_FILE
+    assert out.count("- [ ]") == AI_PER_FILE + 1  # the glossary item has its own place
+    assert out.count("Words to consider: patent") == 1
     assert "lower-priority AI suggestions" in out
     assert "Nothing to fix." in out
 
