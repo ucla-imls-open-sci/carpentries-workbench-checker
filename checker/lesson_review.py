@@ -211,6 +211,12 @@ def _find(quote: str, texts: dict[str, str]) -> str | None:
     return next((n for n, text in texts.items() if quote.strip() and locate_quote(quote, text)), None)
 
 
+def _asked(quote: str, practice: str) -> bool:
+    """The model often joins separate steps into one quote, so check each line."""
+    lines = [x for x in quote.splitlines() if x.strip()]
+    return bool(lines) and all(locate_quote(x, practice) for x in lines)
+
+
 def _is_quiz_option(quote: str, texts: dict[str, str]) -> bool:
     """A choice in a multiple-choice question is not something the character did."""
     for text in texts.values():
@@ -268,7 +274,7 @@ def _practice(ask, episodes: dict[str, str]) -> tuple[list[str], list[tuple]]:
                 out.append(("practice", file, item.objective,
                             f"The exercise already gives the answer, so learners do not practise: {wording}.",
                             "Have learners find or produce it themselves, or reword the objective."))
-            elif not (item.exercise_quote.strip() and locate_quote(item.exercise_quote, exercises)):
+            elif not _asked(item.exercise_quote, exercises):
                 gaps += 1
                 unasked.append((item.objective, wording))
         if unasked:
