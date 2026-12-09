@@ -27,6 +27,8 @@ _COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _FENCE_RE = re.compile(r"^:{3,}\s*\{?\.?([A-Za-z-]*)")
 _HIDDEN = {"solution", "hint", "spoiler"}
 _STEP_RE = re.compile(r"^\s*\d+[.)]\s")
+_CODE_RE = re.compile(r"^\s*(?:```+|~~~+)\s*\{?\.?([\w-]*)")
+_TYPED = {"bash", "sh", "shell", "console", "python", "r"}
 _OPTION_RE = re.compile(r"^\s*[-*]?\s*\(?[A-H][.)]\s")
 
 _COMMON = """You help authors of a Carpentries lesson. Copy every quote exactly from the
@@ -178,21 +180,24 @@ def character_names(lesson_dir: Path) -> list[str]:
 
 def exercise_text(text: str) -> tuple[str, str]:
     """(objectives, practice without its answers) for one episode. Practice is
-    the challenge blocks plus numbered steps in the main text, which learners
-    carry out along with the instructor."""
+    the challenge blocks, plus numbered steps and commands in the main text,
+    which learners carry out along with the instructor."""
     lines = blocks(text)
     objectives = "\n".join(x for x, stack in lines if stack[-1:] == ("objectives",))
     exercises = "\n".join(
         x for x, stack in lines
         if "challenge" in stack and not _HIDDEN.intersection(stack) and "instructor" not in stack
     )
-    steps, heading = [], ""
+    steps, heading, code = [], "", None
     for line, stack in lines:
         if stack:
             continue
-        if line.startswith("#"):
+        if fence := _CODE_RE.match(line):
+            code = None if code is not None else fence[1].lower()
+            continue
+        if code is None and line.startswith("#"):
             heading = line
-        elif _STEP_RE.match(line):
+        elif code in _TYPED or (code is None and _STEP_RE.match(line)):
             if heading:
                 steps.append(heading)
                 heading = ""
