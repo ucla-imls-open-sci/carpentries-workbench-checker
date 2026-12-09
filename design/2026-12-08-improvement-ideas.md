@@ -34,3 +34,23 @@ From a human-checked external review. Use these until #29 gives a real golden se
 ## Related issues
 
 #27 (lesson-level pass), #29 (golden set), #66 (Ollama context).
+
+## Iteration 1 (2026-12-08): narrow questions
+
+Scored with `scripts/score_lesson_review.py` on oss-license-workshop at 1c7c17b.
+
+| Target | qwen3:30b, 3 runs | gpt-oss:20b, 2 runs |
+|---|---|---|
+| Valentina's goal changes | 3/3 | 0/2 |
+| Camila never decides | 3/3 | 0/2 |
+| Santiago never finishes | 0/3 | 0/2 |
+| License lookup handed to learners | 3/3 | 0/2 |
+| False alarms tracked | 0 | 0 |
+| Seconds per run | about 230 | about 325 |
+
+Runs with the same model gave the same findings, so repeat runs say little
+about reliability. All tuning used one lesson: the next test is a second lesson
+with its own list of confirmed problems (#29). Not yet run on a Claude model.
+
+Santiago's miss may be fair: a quiz solution does answer who decides. The
+"learners never add a license" problem shows up under objective practice.

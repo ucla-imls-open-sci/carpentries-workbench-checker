@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `report --for authors`: a short to-do list in plain language, with the episode, section, quoted text and a link to the line.
+- `report --record FILE`: a running review record (open, closed, one history line per run) that keeps people's ticks and notes.
+- `review --whole-lesson` (experimental): story, objective practice, order and consistency across episodes (`AI209` to `AI212`).
+- `WB206`: a solution block with nothing in it.
+- Reports and the record show one glossary item for the whole lesson, without words the glossary already defines.
+
+### Changed
+- Ollama reviews set a context size and an output limit (`WBCHECK_OLLAMA_NUM_CTX`, `WBCHECK_OLLAMA_NUM_PREDICT`), and a cut-off review is reported as failed.
+- AI line numbers refer to the file as it is on disk, glossary points are merged per episode, and an elided quote cannot span paragraphs.
+
 ## 0.4.0 (2026-11-12)
 
 Editor integration, CLI hardening, regression corpus, and AI-client CLI ergonomics.

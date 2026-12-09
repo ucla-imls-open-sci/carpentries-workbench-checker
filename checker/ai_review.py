@@ -60,6 +60,8 @@ Area = Literal[
 class ReviewFinding(BaseModel):
     """One problem the model found, anchored to a verbatim quote."""
 
+    term: str = Field(default="", description="Glossary area only: the one word or short phrase to define.")
+
     area: Area = Field(description="Which review area this belongs to.")
     checklist_item: str = Field(description="The Lab checklist or CLDT guideline this relates to, in a few words.")
     severity: Literal["warning", "info"] = Field(
@@ -274,7 +276,7 @@ def to_findings(review: EpisodeReview, episode_text: str, location: str) -> Revi
             Finding(
                 rf.severity,
                 "ai",
-                rf.problem,
+                f"Words to consider: {rf.term}." if rf.area == "glossary" and rf.term else rf.problem,
                 location=location,
                 hint=f"{rf.suggested_fix} (checklist: {rf.checklist_item})",
                 line=line,
@@ -290,13 +292,15 @@ def to_findings(review: EpisodeReview, episode_text: str, location: str) -> Revi
 def _merge_glossary(findings: list[Finding]) -> list[Finding]:
     """One glossary finding per episode: a row of "define this word" items
     buries everything else."""
+    from checker.glossary import PREFIX, terms_in
+
     terms = [f for f in findings if f.code == AREA_CODES["glossary"]]
-    if len(terms) < 2:
+    words = list(dict.fromkeys(w for f in terms for w in terms_in(f)))
+    if not words:
         return findings
     first = min(terms, key=lambda f: f.line or 0)
-    words = "; ".join(dict.fromkeys(" ".join((f.quote or "").split())[:60] for f in terms))
-    first.message = f"{len(terms)} terms may need a definition, near: {words}."
-    first.hint = " ".join(dict.fromkeys(f.hint for f in terms if f.hint))
+    first.message = PREFIX + ", ".join(words) + "."
+    first.hint = "Define the ones your learners may not know, or ignore the rest."
     return [f for f in findings if f not in terms or f is first]
 
 
@@ -377,7 +381,8 @@ def _review_with_ollama(
     client = ollama.Client(timeout=OLLAMA_TIMEOUT_SECONDS)
     messages = [{"role": "system", "content": system}, {"role": "user", "content": f"{glossary}\n\n{user}"}]
     json_schema = schema.model_json_schema()
-    json_schema["properties"]["findings"]["maxItems"] = MAX_FINDINGS
+    if "findings" in json_schema["properties"]:
+        json_schema["properties"]["findings"]["maxItems"] = MAX_FINDINGS
     last_error: ValidationError | None = None
     # Local models occasionally miss the schema even when constrained; one
     # retry with the validation error usually fixes it.

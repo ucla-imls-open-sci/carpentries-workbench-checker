@@ -1581,8 +1581,58 @@ def check_episode(path: Path, lesson_dir: Path) -> list[Finding]:
                 code="WB205",
             )
         )
+    for number in _empty_solutions(body):
+        findings.append(
+            Finding(
+                "warning",
+                "divs",
+                "this solution block is empty, so learners who open it see no answer",
+                location=location,
+                line=number + line_offset,
+                hint="Write the answer, or notes on what a good answer includes.",
+                code="WB206",
+            )
+        )
 
     return findings
+
+
+def _empty_solutions(body: str) -> list[int]:
+    """Body line numbers of solution blocks that show learners nothing. HTML
+    comments count as nothing; comment markers inside code are literal text."""
+    lines = body.splitlines()
+    in_code = _code_fence_mask(body)
+    empty: list[int] = []
+    stack: list[list] = []  # [div type, opening line, has content]
+    commented = False
+    for number, (line, code) in enumerate(zip(lines, in_code), 1):
+        if not code:
+            shown, rest = "", line
+            while rest:
+                if commented:
+                    _, closed, rest = rest.partition("-->")
+                    commented = not closed
+                else:
+                    before, opened, rest = rest.partition("<!--")
+                    shown += before
+                    commented = bool(opened)
+            fence = _div_fence(shown) if shown.strip() else None
+            if fence:
+                stack.append([fence, number, False])
+                continue
+            if fence == "":
+                if stack:
+                    kind, start, filled = stack.pop()
+                    if kind == "solution" and not filled:
+                        empty.append(start)
+                    if stack and filled:
+                        stack[-1][2] = True
+                continue
+            if not shown.strip() or re.match(r"^\s*#{1,6}\s", shown):
+                continue
+        if stack:
+            stack[-1][2] = True
+    return empty
 
 
 def normalize_episode_name(episode_filter: str | None) -> str | None:
