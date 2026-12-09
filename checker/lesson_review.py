@@ -26,6 +26,7 @@ LESSON_CODES = frozenset(KIND_CODES.values())
 _COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _FENCE_RE = re.compile(r"^:{3,}\s*\{?\.?([A-Za-z-]*)")
 _HIDDEN = {"solution", "hint", "spoiler"}
+_STEP_RE = re.compile(r"^\s*\d+[.)]\s")
 _OPTION_RE = re.compile(r"^\s*[-*]?\s*\(?[A-H][.)]\s")
 
 _COMMON = """You help authors of a Carpentries lesson. Copy every quote exactly from the
@@ -50,7 +51,8 @@ own question gets answered or acted on."""
 
 PRACTICE_INSTRUCTIONS = f"""{_COMMON}
 
-You are given one episode's objectives and its exercises, without the answers.
+You are given one episode's objectives and its practice: exercises without their
+answers, and any follow-along steps, which count as exercises.
 For each objective, copy it, then say what a learner would have to produce to
 show they can do it. Copy the exercise instruction that asks them to produce
 exactly that, or leave it empty. Then say whether the exercise already prints
@@ -175,13 +177,28 @@ def character_names(lesson_dir: Path) -> list[str]:
 
 
 def exercise_text(text: str) -> tuple[str, str]:
-    """(objectives, exercises without their answers) for one episode."""
+    """(objectives, practice without its answers) for one episode. Practice is
+    the challenge blocks plus numbered steps in the main text, which learners
+    carry out along with the instructor."""
     lines = blocks(text)
     objectives = "\n".join(x for x, stack in lines if stack[-1:] == ("objectives",))
     exercises = "\n".join(
         x for x, stack in lines
         if "challenge" in stack and not _HIDDEN.intersection(stack) and "instructor" not in stack
     )
+    steps, heading = [], ""
+    for line, stack in lines:
+        if stack:
+            continue
+        if line.startswith("#"):
+            heading = line
+        elif _STEP_RE.match(line):
+            if heading:
+                steps.append(heading)
+                heading = ""
+            steps.append(line)
+    if steps:
+        exercises += "\n\nFollow-along steps learners carry out:\n" + "\n".join(steps)
     return objectives.strip(), exercises.strip()
 
 
