@@ -5,6 +5,7 @@ and inline `wbcheck-ignore` comments."""
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,12 @@ def _no_terminal(monkeypatch):
 
 def _episode(lesson: Path) -> Path:
     return lesson / "episodes" / "01.md"
+
+
+def test_console_width_is_pinned_for_output_assertions():
+    # Regression test for #64: tests match contiguous CLI text, so the runner
+    # pins $COLUMNS to a generous width instead of inheriting a narrow terminal.
+    assert int(os.environ["COLUMNS"]) >= 100
 
 
 # -- help ---------------------------------------------------------------------------------
